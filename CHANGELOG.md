@@ -10,6 +10,43 @@ Les versions antérieures à 0.17.9 ne sont pas documentées ici ; se référer
 
 ## [Unreleased]
 
+## [v3.1.2] — 2026-12-25
+
+Correctifs : ajout à un contrôle, filtre « Dernier contrôle », QR code
+sauvegardé et journaux.
+
+### Fixed
+
+- **Matériel prêté remis « Disponible » par un contrôle.** Scanné avec
+  l'appareil photo du téléphone pendant un contrôle ouvert, un matériel
+  prêté était ajouté au contrôle ; il est désormais refusé, comme par le
+  scanner intégré et la fiche contrôle. Un équipement prêté après son
+  ajout au contrôle et contrôlé « OK » reste « Prêté » à la clôture, avec
+  un message.
+- **Filtre « Dernier contrôle » inversé.** « Plus d'un an » affichait les
+  équipements contrôlés récemment, « Moins d'un an » les autres (liste,
+  exports et fiche contrôle). « Plus d'un an » comprend les équipements
+  jamais contrôlés.
+- **QR code « Sauvegarder » illisible par les scanners.** Il contenait des
+  données JSON au lieu de l'adresse de l'équipement. Les étiquettes et le
+  téléchargement n'étaient pas concernés.
+- **Équipement en double dans un contrôle** après un double envoi du
+  bouton « Contrôler » : la fiche déjà créée s'ouvre.
+- **Erreur 500 si la date du contrôle est vide ou invalide** : le
+  formulaire est réaffiché avec la saisie et un message.
+- **Remarques absentes des journaux.** Une ancienne remarque restée en
+  clair s'affiche dans le journal et son PDF, comme sur la fiche contrôle.
+- **Recherche** dans les lignes d'un contrôle et dans la liste des
+  équipements : sans tenir compte des majuscules ni des accents.
+
+### Changed
+
+- Filtres, tri et recherche des équipements écrits une seule fois
+  (`FiltreEquipements`) pour la liste et la fiche contrôle ; catégories et
+  emplacements chargés en une requête chacun, au lieu d'une par équipement.
+- Règle d'ajout à un contrôle unique (`AjoutControle`) pour les trois
+  entrées : fiche contrôle, scanner intégré, QR code.
+
 ## [v3.1.1] — 2026-11-16
 
 Correctif : filtres de la liste des équipements conservés.
