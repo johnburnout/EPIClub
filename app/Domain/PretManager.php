@@ -116,24 +116,6 @@ class PretManager extends AbstractManager
         return $stmt->execute(['id' => $id]);
     }
 
-    /** Transactions : la validation et le retour modifient plusieurs tables. */
-    public function beginTransaction(): void
-    {
-        $this->db->beginTransaction();
-    }
-
-    public function commit(): void
-    {
-        $this->db->commit();
-    }
-
-    public function rollBack(): void
-    {
-        if ($this->db->inTransaction()) {
-            $this->db->rollBack();
-        }
-    }
-
     /**
      * Met à jour le statut d'équipements (même connexion que la
      * transaction en cours).

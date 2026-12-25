@@ -1029,132 +1029,145 @@ class ControleController extends AbstractController
             }
         }
 
-        // ==================================================================
-        // [SÉCURITÉ #52] Chiffrement idempotent des remarques.
-        //
-        // Depuis le fix #52, edit() chiffre hash_remarques dès l'écriture.
-        // Ici, on ne chiffre QUE ce qui ne l'est pas encore (legacy en
-        // clair créé avant le déploiement, ou lignes de remarque dont
-        // l'écriture passe par updateLigne()).
-        //
-        // isEncrypted() utilise decryptRemarque() qui retourne null si la
-        // valeur n'est pas un ciphertext valide → détection fiable sans
-        // marqueur dédié.
-        // ==================================================================
-        
-        // --- Remarque générale du contrôle ---
-        $remarqueGenerale = $controle['hash_remarques'] ?? null;
-        if ($remarqueGenerale !== null && $remarqueGenerale !== '') {
-            if (!$this->isEncrypted($remarqueGenerale)) {
-                // Legacy : chiffrement à la clôture (pré-fix #52).
-                $hashGlobal = $this->encryptRemarque($remarqueGenerale);
-            } else {
-                // Déjà chiffré par edit() : on conserve la valeur telle quelle.
-                $hashGlobal = $remarqueGenerale;
-            }
-        } else {
-            $hashGlobal = null;
-        }
-        
-        // --- Remarques des lignes ---
-        foreach ($lignes as $ligne) {
-            if (!is_null($ligne['remarque']) && $ligne['remarque'] !== '') {
-                if (!$this->isEncrypted($ligne['remarque'])) {
-                    $ligne['remarque'] = $this->encryptRemarque($ligne['remarque']);
-                    $ligneManager->save($ligne);
-                }
-                // Si déjà chiffré (cas rare mais possible via updateLigne()
-                // post-fix), on ne re-save() pas : iso-comportement observable.
-            }
-        }
-
-        // Mise à jour du contrôle
-        $controle['statut'] = 'cloture';
-        $controle['date_fin'] = date('Y-m-d H:i:s');
-        $controle['hash_remarques'] = $hashGlobal;
-        $controleManager->save($controle);
-
-        // ✅ Mettre à jour le statut des équipements
-        // [SÉCURITÉ] Validation du statut via l'enum (cf. commit 2).
-        // Évite qu'une valeur BDD hors enum (héritage, corruption, futur
-        // ajout d'un statut non géré ici) ne laisse l'équipement dans un
-        // état incohérent sans trace.
-        $equipementManager = $this->equipementManager();
+        // [2026-12-26] Tout ou rien : en cas d'erreur, le contrôle reste
+        // ouvert et aucun équipement n'est modifié.
         $restesPretes = [];
-        foreach ($lignes as $ligne) {
-            $equipement = $equipementManager->findId($ligne['equipement_id']);
-            if (!$equipement) {
-                continue;
+        try {
+            $controleManager->beginTransaction();
+
+            // ==================================================================
+            // [SÉCURITÉ #52] Chiffrement idempotent des remarques.
+            //
+            // Depuis le fix #52, edit() chiffre hash_remarques dès l'écriture.
+            // Ici, on ne chiffre QUE ce qui ne l'est pas encore (legacy en
+            // clair créé avant le déploiement, ou lignes de remarque dont
+            // l'écriture passe par updateLigne()).
+            //
+            // isEncrypted() utilise decryptRemarque() qui retourne null si la
+            // valeur n'est pas un ciphertext valide → détection fiable sans
+            // marqueur dédié.
+            // ==================================================================
+        
+            // --- Remarque générale du contrôle ---
+            $remarqueGenerale = $controle['hash_remarques'] ?? null;
+            if ($remarqueGenerale !== null && $remarqueGenerale !== '') {
+                if (!$this->isEncrypted($remarqueGenerale)) {
+                    // Legacy : chiffrement à la clôture (pré-fix #52).
+                    $hashGlobal = $this->encryptRemarque($remarqueGenerale);
+                } else {
+                    // Déjà chiffré par edit() : on conserve la valeur telle quelle.
+                    $hashGlobal = $remarqueGenerale;
+                }
+            } else {
+                $hashGlobal = null;
             }
+        
+            // --- Remarques des lignes ---
+            foreach ($lignes as $ligne) {
+                if (!is_null($ligne['remarque']) && $ligne['remarque'] !== '') {
+                    if (!$this->isEncrypted($ligne['remarque'])) {
+                        $ligne['remarque'] = $this->encryptRemarque($ligne['remarque']);
+                        $ligneManager->save($ligne);
+                    }
+                    // Si déjà chiffré (cas rare mais possible via updateLigne()
+                    // post-fix), on ne re-save() pas : iso-comportement observable.
+                }
+            }
+
+            // Mise à jour du contrôle
+            $controle['statut'] = 'cloture';
+            $controle['date_fin'] = date('Y-m-d H:i:s');
+            $controle['hash_remarques'] = $hashGlobal;
+            $controleManager->save($controle);
+
+            // ✅ Mettre à jour le statut des équipements
+            // [SÉCURITÉ] Validation du statut via l'enum (cf. commit 2).
+            // Évite qu'une valeur BDD hors enum (héritage, corruption, futur
+            // ajout d'un statut non géré ici) ne laisse l'équipement dans un
+            // état incohérent sans trace.
+            $equipementManager = $this->equipementManager();
+            foreach ($lignes as $ligne) {
+                $equipement = $equipementManager->findId($ligne['equipement_id']);
+                if (!$equipement) {
+                    continue;
+                }
             
-            $statutLigne = ControleLigneStatut::tryFrom((string) $ligne['statut']);
+                $statutLigne = ControleLigneStatut::tryFrom((string) $ligne['statut']);
             
-            if ($statutLigne === null) {
-                // État en BDD hors enum : on log, on libère l'équipement
-                // (controle_en_cours = 0) mais on ne touche pas à son statut.
-                error_log(sprintf(
-                    '[ControleController] Unexpected statut in cloturer() '
-                    . 'for ligne id=%s, equipement id=%s: %s',
-                    $ligne['id'],
-                    $ligne['equipement_id'],
-                    $ligne['statut']
-                ));
+                if ($statutLigne === null) {
+                    // État en BDD hors enum : on log, on libère l'équipement
+                    // (controle_en_cours = 0) mais on ne touche pas à son statut.
+                    error_log(sprintf(
+                        '[ControleController] Unexpected statut in cloturer() '
+                        . 'for ligne id=%s, equipement id=%s: %s',
+                        $ligne['id'],
+                        $ligne['equipement_id'],
+                        $ligne['statut']
+                    ));
+                    $equipement['controle_en_cours'] = 0;
+                    $equipementManager->save($equipement);
+                    continue;
+                }
+            
+                // [MÉTIER 2026-10-21] Textile remplacé (équipement en
+                // maintenance, contrôle OK) : la date limite repart de la
+                // date du contrôle + 10 ans. Calculé AVANT le changement de
+                // statut ci-dessous.
+                $nouvelleLimite = self::dateLimiteApresRemplacementTextile($ligne, $equipement);
+                if ($nouvelleLimite !== null) {
+                    $equipement['date_fin_utilisation'] = $nouvelleLimite;
+                }
+
+                $prete = (int) ($equipement['statut'] ?? 0) === EquipementStatut::PRETE->value;
+                if ($prete && $statutLigne === ControleLigneStatut::CONTROLE_OK) {
+                    $restesPretes[] = $equipement['reference'] ?? '#' . $equipement['id'];
+                }
+                match ($statutLigne) {
+                ControleLigneStatut::HORS_SERVICE => $equipement['statut'] = EquipementStatut::HORS_SERVICE->value,
+                ControleLigneStatut::CONTROLE_KO  => $equipement['statut'] = EquipementStatut::EN_MAINTENANCE->value,
+                // [2026-12-25] Prêté depuis son ajout au contrôle : le prêt court
+                // toujours, seul son retour lève le statut « Prêté ».
+                ControleLigneStatut::CONTROLE_OK  => $equipement['statut'] = $prete
+                    ? EquipementStatut::PRETE->value
+                    : EquipementStatut::DISPONIBLE->value,
+                // [Prêt de matériel — migration 016] Matériel introuvable lors du contrôle.
+                ControleLigneStatut::EGARE        => $equipement['statut'] = EquipementStatut::EGARE->value,
+                ControleLigneStatut::A_CONTROLER  => error_log(sprintf(
+                        '[ControleController] A_CONTROLER leaked through '
+                        . 'cloturer() for ligne id=%s',
+                        $ligne['id']
+                    )),
+                };
+            
+                // [migration 017] Date de déclaration « Égaré » (délai avant
+                // suppression) ; effacée quand l'équipement quitte ce statut.
+                if ($statutLigne === ControleLigneStatut::EGARE) {
+                    $dateLigne = substr(trim((string) ($ligne['date_controle'] ?? '')), 0, 10);
+                    $equipement['date_egare'] = \Epiclub\Domain\PretRegles::dateValide($dateLigne) ? $dateLigne : date('Y-m-d');
+                } elseif ($statutLigne !== ControleLigneStatut::A_CONTROLER) {
+                    $equipement['date_egare'] = null;
+                }
+
+                // [migration 019] Date du dernier contrôle (alerte « EPI non
+                // vérifiés ») : équipement effectivement vérifié.
+                if (in_array($statutLigne, [
+                    ControleLigneStatut::CONTROLE_OK,
+                    ControleLigneStatut::CONTROLE_KO,
+                    ControleLigneStatut::HORS_SERVICE,
+                ], true)) {
+                    $equipement['date_dernier_controle'] = self::dateVerification($ligne);
+                }
+
                 $equipement['controle_en_cours'] = 0;
                 $equipementManager->save($equipement);
-                continue;
-            }
-            
-            // [MÉTIER 2026-10-21] Textile remplacé (équipement en
-            // maintenance, contrôle OK) : la date limite repart de la
-            // date du contrôle + 10 ans. Calculé AVANT le changement de
-            // statut ci-dessous.
-            $nouvelleLimite = self::dateLimiteApresRemplacementTextile($ligne, $equipement);
-            if ($nouvelleLimite !== null) {
-                $equipement['date_fin_utilisation'] = $nouvelleLimite;
             }
 
-            $prete = (int) ($equipement['statut'] ?? 0) === EquipementStatut::PRETE->value;
-            if ($prete && $statutLigne === ControleLigneStatut::CONTROLE_OK) {
-                $restesPretes[] = $equipement['reference'] ?? '#' . $equipement['id'];
-            }
-            match ($statutLigne) {
-            ControleLigneStatut::HORS_SERVICE => $equipement['statut'] = EquipementStatut::HORS_SERVICE->value,
-            ControleLigneStatut::CONTROLE_KO  => $equipement['statut'] = EquipementStatut::EN_MAINTENANCE->value,
-            // [2026-12-25] Prêté depuis son ajout au contrôle : le prêt court
-            // toujours, seul son retour lève le statut « Prêté ».
-            ControleLigneStatut::CONTROLE_OK  => $equipement['statut'] = $prete
-                ? EquipementStatut::PRETE->value
-                : EquipementStatut::DISPONIBLE->value,
-            // [Prêt de matériel — migration 016] Matériel introuvable lors du contrôle.
-            ControleLigneStatut::EGARE        => $equipement['statut'] = EquipementStatut::EGARE->value,
-            ControleLigneStatut::A_CONTROLER  => error_log(sprintf(
-                    '[ControleController] A_CONTROLER leaked through '
-                    . 'cloturer() for ligne id=%s',
-                    $ligne['id']
-                )),
-            };
-            
-            // [migration 017] Date de déclaration « Égaré » (délai avant
-            // suppression) ; effacée quand l'équipement quitte ce statut.
-            if ($statutLigne === ControleLigneStatut::EGARE) {
-                $dateLigne = substr(trim((string) ($ligne['date_controle'] ?? '')), 0, 10);
-                $equipement['date_egare'] = \Epiclub\Domain\PretRegles::dateValide($dateLigne) ? $dateLigne : date('Y-m-d');
-            } elseif ($statutLigne !== ControleLigneStatut::A_CONTROLER) {
-                $equipement['date_egare'] = null;
-            }
-
-            // [migration 019] Date du dernier contrôle (alerte « EPI non
-            // vérifiés ») : équipement effectivement vérifié.
-            if (in_array($statutLigne, [
-                ControleLigneStatut::CONTROLE_OK,
-                ControleLigneStatut::CONTROLE_KO,
-                ControleLigneStatut::HORS_SERVICE,
-            ], true)) {
-                $equipement['date_dernier_controle'] = self::dateVerification($ligne);
-            }
-
-            $equipement['controle_en_cours'] = 0;
-            $equipementManager->save($equipement);
+            $controleManager->commit();
+        } catch (\Throwable $e) {
+            $controleManager->rollBack();
+            error_log(sprintf('[ControleController] Clôture du contrôle id=%s impossible : %s', $id, $e->getMessage()));
+            $this->session->getFlashBag()->add('error', Traducteur::t('Une erreur est survenue pendant la clôture : rien n\'a été enregistré. Merci de réessayer.'));
+            return $this->redirectTo("/admin/controles/edit/$id");
         }
 
         $this->journaliser(JournalActiviteManager::TYPE_CONTROLE, sprintf(

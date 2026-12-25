@@ -287,6 +287,39 @@ final class ControleControllerHandlersTest extends TestCase
         );
     }
     
+    /** [2026-12-26] Erreur en cours de clôture : tout est annulé, avec un message. */
+    public function testCloturerAnnuleToutEnCasDErreur(): void
+    {
+        $controleManager = $this->getMockBuilder(ControleManager::class)->disableOriginalConstructor()->getMock();
+        $controleManager->method('findId')->willReturn([
+            'id' => 5, 'statut' => 'ouvert', 'controleur_id' => 42,
+            'date_debut' => date('Y-m-d H:i:s'), 'hash_remarques' => null,
+        ]);
+        $controleManager->expects(self::once())->method('beginTransaction');
+        $controleManager->expects(self::once())->method('rollBack');
+        $controleManager->expects(self::never())->method('commit');
+
+        $ligneManager = $this->getMockBuilder(ControleLigneManager::class)->disableOriginalConstructor()->getMock();
+        $ligneManager->method('findByControle')->willReturn([
+            ['id' => 10, 'controle_id' => 5, 'equipement_id' => 42, 'statut' => 'controle_ok', 'remarque' => ''],
+        ]);
+        $equipementManager = $this->getMockBuilder(EquipementManager::class)->disableOriginalConstructor()->getMock();
+        $equipementManager->method('findId')->willReturn(['id' => 42, 'statut' => 0]);
+        $equipementManager->method('save')->willThrowException(new \PDOException('DB down'));
+        $session = $this->makeSession();
+
+        $result = $this->makeControllerWith(
+            controleManager: $controleManager,
+            controleLigneManager: $ligneManager,
+            equipementManager: $equipementManager,
+            session: $session,
+        )->cloturer($this->makePostRequest(['id' => '5']));
+
+        self::assertSame('/admin/controles/edit/5', $result->headers->get('Location'));
+        self::assertStringContainsString('rien n\'a été enregistré', $session->getFlashBag()->peek('error')[0]);
+        self::assertSame([], $session->getFlashBag()->peek('success'));
+    }
+
     /**
     * @return array<string, array{0:string, 1:int}>
     */

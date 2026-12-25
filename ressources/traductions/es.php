@@ -3188,4 +3188,6 @@ Fecha: {date}',
         => 'Fecha de la inspección no válida.',
     'Toujours « Prêté » (prêt en cours) : {liste}.'
         => 'Sigue «Prestado» (préstamo en curso): {liste}.',
+    'Une erreur est survenue pendant la clôture : rien n\'a été enregistré. Merci de réessayer.'
+        => 'Se produjo un error durante el cierre: no se guardó nada. Vuelva a intentarlo.',
 ];
