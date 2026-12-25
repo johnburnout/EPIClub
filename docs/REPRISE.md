@@ -1,7 +1,7 @@
 # EPIClub — Fichier de reprise
 
-**Dernière mise à jour** : 2026-11-15 (localisation en anglais, espagnol et italien, PR #123 à #132 : v3.0.0 ; audit du 2026-11-10 traité : v3.0.1 ; passkey et cache des scripts : v3.0.2 ; lot sur la fiche contrôle et filtres des listes conservés : v3.1.0 ; filtres du bouton « Appliquer » : v3.1.1)
-**Version courante** : v3.1.1
+**Dernière mise à jour** : 2026-12-25 (revue de cohérence, ajout à un contrôle et filtres d'équipements : v3.1.2 ; localisation en anglais, espagnol et italien, PR #123 à #132 : v3.0.0 ; audit du 2026-11-10 traité : v3.0.1 ; passkey et cache des scripts : v3.0.2 ; lot sur la fiche contrôle et filtres des listes conservés : v3.1.0 ; filtres du bouton « Appliquer » : v3.1.1)
+**Version courante** : v3.1.2
 **Branche** : `main` ; chaque changement passe par une branche et une PR (voir « Règles de travail »)
 
 > **Note canal bêta** : l'endpoint GitHub `/releases/latest` ignore les
@@ -32,7 +32,8 @@ Mailer, Mime), Twig, MySQL, PHPUnit 11.
 
 | Version | Ticket | Description | Commit |
 |---|---|---|---|
-| v3.1.1 | PR à venir | Filtres de la liste des équipements perdus au retour : le bouton « Appliquer » envoie `action=filter`, pris pour un export par `FiltresListe` ; seules les actions `export`, `excel`, `pdf` sont ignorées. | — |
+| v3.1.2 | PR #142 | Revue de cohérence du 2026-12-25 : matériel prêté refusé par les trois entrées d'un contrôle et gardé « Prêté » à la clôture, filtre « Dernier contrôle » remis à l'endroit, QR code sauvegardé lisible, plus de ligne en double, date de contrôle invalide refusée sans erreur 500, anciennes remarques en clair visibles dans les journaux, recherche sans accents. Règles communes : `FiltreEquipements`, `AjoutControle`. Aucune migration. | `639b8bc` |
+| v3.1.1 | PR #140 | Filtres de la liste des équipements perdus au retour : le bouton « Appliquer » envoie `action=filter`, pris pour un export par `FiltresListe` ; seules les actions `export`, `excel`, `pdf` sont ignorées. | `98b9777` |
 | v3.1.0 | PR #139 | Fiche contrôle d'un lot : nombre d'éléments restants / initial. Filtres des listes conservés (`FiltresListe` : requête de chaque liste et de la fiche d'un contrôle mémorisée en session par `public/index.php`, reprise par `AbstractController::redirectTo` et la fonction Twig `url_liste`, effacée par la liste ouverte sans paramètre). Dissociation depuis la fiche contrôle écartée (décision du 2026-11-15). | `49e0865` |
 | v3.0.2 | PR #137 | Passkey absente après la mise à jour en v3.0.0 : ancien `passkey.js` en cache sans `definirTextes()`. Scripts et feuilles de style de `/assets/` chargés avec `?v={{ app_version }}` (`TemplatesAssetsVersionTest`), appel de `definirTextes()` gardé. | `39c67be` |
 | v3.0.1 | PR #135 + #136 | Audit du 2026-11-10 (sauvegarde et nettoyage), R1 à R7 : rétention par l'horodatage du nom, `creerAvecMenage()` (rétention et purge des téléversements sous le verrou), toutes les routes POST-only testées (405), notes base dédiée / Nginx / espace disque. | `2b2d3b1` |
@@ -379,16 +380,17 @@ chaque version du CHANGELOG, qui fait foi pour le détail. Colonne
 
 ### État des tests
 
-**Au 2026-11-08 (v2.9.0)** :
+**Au 2026-12-25 (v3.1.2)** :
 
-- **1 550 tests Unit** verts, 4 090 assertions (`vendor/bin/phpunit`,
-  suite par défaut). Ils tournent sans MySQL ni `.env.local.php` (fixture
-  de config depuis v0.29.13).
+- **1 686 tests Unit** verts, 18 519 assertions (`vendor/bin/phpunit`,
+  suite par défaut). Ils tournent sans `.env.local.php` (fixture de config
+  depuis v0.29.13) ; 6 d'entre eux ouvrent encore une connexion MySQL
+  (`AcquisitionLigneManager…`, `ConfigFileTest`) et échouent sans base.
 - **PHPStan** : aucune erreur (`vendor/bin/phpstan analyse
   --memory-limit=1G` ; sans la limite mémoire, PHPStan peut s'arrêter sur
   « severe errors »).
 - **Integration** (`--testsuite Integration`, MySQL + serveur auto-démarré) :
-  175 tests, **tous au vert** depuis la v2.9.1 (1 ignoré volontairement
+  208 tests, **tous au vert** depuis la v2.9.1 (1 ignoré volontairement
   quand la base de dev contient déjà la référence IMP- qu'il crée). Les
   3 anciens échecs venaient des tests eux-mêmes : code de catégorie
   « TCI » en dur (pris par une vraie catégorie) et `limit=1000`, ramené à
@@ -405,6 +407,29 @@ Historique (avant v1.0.0) : 496 Unit et 113 Integration au 2026-10-17.
 ---
 
 ## Prochaines cibles
+
+### Suites de la revue de cohérence du 2026-12-25
+
+Fait en v3.1.2 : filtres et tri des équipements, règle d'ajout à un
+contrôle. Proposé, non décidé, par ordre d'intérêt :
+
+1. Connexion PDO partagée par requête (chaque manager ouvre la sienne :
+   5 à 9 par page), puis `ControleController::cloturer()` en transaction
+   (aujourd'hui, le contrôle est marqué clôturé avant la mise à jour des
+   équipements).
+2. `/journaux` à ajouter à `FiltresListe::LISTES` (oublié en v3.1.0) ;
+   message de `deniAccessUnlessGranted()` à traduire.
+3. `Pagination::paginer()` et `_pagination.twig` pour les listes encore
+   paginées à la main : équipements, contrôles, fiche contrôle,
+   acquisitions, journaux.
+4. Réponse PDF commune (3 copies de Dompdf, dont une avec
+   `isRemoteEnabled` à true dans `JournalController`) et validation de
+   date commune (`createFromFormat('!Y-m-d')` recopié).
+5. `findAll` / `findId` / `findIds` / `delete` dans `AbstractManager` ;
+   amorçage commun des commandes `bin/`.
+6. Exports à sortir d'`EquipementController`.
+7. Code inutilisé à retirer : `EquipementControleManager`, `CsrfToken`,
+   `CreateAcquisitionLigneProcess`.
 
 ### Vague 14 — ✅ complète (refactors Engine + perf SQL + rattrapage Vague 11)
 
@@ -873,10 +898,9 @@ croisées avec `app/bootstrap.php` et `app/Engine/EnvironmentFileParser`.
 
 ---
 
-## Localisation (chantier en cours)
+## Localisation (chantier terminé, v3.0.0)
 
-Interface traduite en anglais, espagnol et italien (sortie prévue en
-**v3.0.0**), une PR par groupe d'écrans (périmètre décidé le 2026-11-15 : interface web, emails, PDF,
+Interface traduite en anglais, espagnol et italien (**v3.0.0**), une PR par groupe d'écrans (périmètre décidé le 2026-11-15 : interface web, emails, PDF,
 installeur et guide utilisateur ; la CLI reste en français).
 
 - **Clés = texte français.** `{{ 'Texte'|trans }}` dans les gabarits,
@@ -951,7 +975,6 @@ Restent volontairement en français : la ligne de commande (`bin/`), le
 journal d'activité, les messages d'exception des services partagés avec
 la CLI (sauvegarde, mise à jour), les catégories proposées à
 l'installation (données).
-| — | Installeur (`setup/`), guide (`docs/guide_utilisateur.md`) | à faire |
 
 ## Règles de travail établies
 
@@ -1017,10 +1040,10 @@ l'installation (données).
 
 Tests (depuis la racine du projet) :
 
-- `php vendor/bin/phpunit` — suite Unit (1 550 tests au 2026-11-08, cf.
+- `php vendor/bin/phpunit` — suite Unit (1 686 tests au 2026-12-25, cf.
   `defaultTestSuite="Unit"` dans `phpunit.xml`).
 - `php vendor/bin/phpunit --testsuite Integration` — suite Integration
-  (175 tests, tous au vert —
+  (208 tests, tous au vert —
   le serveur HTTP est auto-démarré par WebServer, cf. commit `d1e0bfa`).
 - `vendor/bin/phpstan analyse --no-progress --memory-limit=1G`.
 - `composer audit` — alertes de sécurité des dépendances ;
@@ -1085,6 +1108,23 @@ nouveaux (non suivis exclus). Utiliser `cp` + `git checkout HEAD --
 ---
 
 ## Points de vigilance
+
+### Ajoutés le 2026-12-25 (v3.1.2)
+
+- **Ajout à un contrôle** : toujours par `AjoutControle::refus()` puis
+  `AjoutControle::ajouter()` (fiche contrôle, scanner intégré, `/qr/{id}`).
+  Un équipement prêté après son ajout et contrôlé « OK » reste « Prêté »
+  à la clôture : seul le retour du prêt lève ce statut.
+- **Filtres d'équipements** : `FiltreEquipements`, commun à la liste, à ses
+  exports et à la fiche contrôle. « Dernier contrôle : plus d'un an »
+  comprend les équipements jamais contrôlés.
+- **Remarques à afficher** : `EncryptionService::lire()` (déchiffre, garde
+  un ancien texte en clair, `null` si indéchiffrable).
+- **Push refusé, erreur GH007** (« would publish a private email
+  address ») : réglage « Block command line pushes that expose my email »
+  du compte GitHub, les commits portant une adresse personnelle.
+- **`localhost:8000` renvoyé vers le port 8080** : ancienne redirection
+  gardée par le navigateur ; fenêtre privée ou autre port.
 
 ### Ajoutés le 2026-11-08 (audit de sécurité et incidents de la session)
 
