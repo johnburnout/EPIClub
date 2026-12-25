@@ -4,7 +4,9 @@ namespace Epiclub\Controller;
 
 use Epiclub\Engine\Traducteur;
 use Epiclub\Enum\EquipementStatut;
+use Epiclub\Domain\AjoutControle;
 use Epiclub\Domain\DureeDeVie;
+use Epiclub\Domain\FiltreEquipements;
 use Epiclub\Domain\ControleManager;
 use Epiclub\Domain\ControleLigneManager;
 use Epiclub\Domain\EquipementManager;
@@ -394,14 +396,14 @@ class ControleController extends AbstractController
         $emplacementManager = $this->emplacementManager();
 
         $tousLesEquipements = $this->equipementManager()->findAll();
-        $tousLesEquipements = $this->enrichEquipementsWithRelations(
+        $tousLesEquipements = FiltreEquipements::avecRelations(
             $tousLesEquipements,
             $categorieManager,
             $emplacementManager
         );
 
         $equipementsDisponibles = $this->filterEquipementsDisponibles($tousLesEquipements, $idsDejaAjoutes, $filtres);
-        $equipementsDisponibles = $this->sortEquipementsBy(
+        $equipementsDisponibles = FiltreEquipements::trier(
             $equipementsDisponibles,
             $filtres['order_by'],
             $filtres['order_dir']
@@ -616,15 +618,8 @@ class ControleController extends AbstractController
                 return $l['statut'] == $lignes_statut;
             });
         }
-        if (!empty($lignes_search)) {
-            $search = strtolower(trim($lignes_search));
-            $allLignes = array_filter($allLignes, function($l) use ($search) {
-                return strpos(strtolower($l['reference']), $search) !== false
-                    || strpos(strtolower($l['libelle']), $search) !== false;
-            });
-        }
 
-        return $allLignes;
+        return FiltreEquipements::rechercher($allLignes, $lignes_search);
     }
 
     /**
@@ -734,140 +729,21 @@ class ControleController extends AbstractController
     }
 
     /**
-     * Enrichit chaque équipement de sa catégorie et de son emplacement.
-     * [REFACTOR #112] N+1 supprimé : un findIds() batch par relation
-     * remplace les findId() par FK. Iso-comportement : isset() conservé
-     * (clé 'categorie'/'emplacement' absente si FK non renseignée),
-     * ?? null sur FK orpheline (comme le findId() qui retournait null),
-     * ordre préservé.
+     * Équipements que l'on peut ajouter au contrôle : ni déjà ajoutés, ni
+     * prêtés, puis filtres communs à la liste des équipements.
      */
-    private function enrichEquipementsWithRelations(
-        array $tousLesEquipements,
-        CategorieManager $categorieManager,
-        EmplacementManager $emplacementManager
-    ): array {
-        // Collecte des IDs distincts non-null (dédoublonnage via clés).
-        $categorieIds = [];
-        $emplacementIds = [];
-        foreach ($tousLesEquipements as $e) {
-            if (isset($e['categorie_id'])) {
-                $categorieIds[$e['categorie_id']] = true;
-            }
-            if (isset($e['emplacement_id'])) {
-                $emplacementIds[$e['emplacement_id']] = true;
-            }
-        }
-
-        $categories = $categorieIds === []
-            ? []
-            : $categorieManager->findIds(array_keys($categorieIds));
-        $emplacements = $emplacementIds === []
-            ? []
-            : $emplacementManager->findIds(array_keys($emplacementIds));
-
-        foreach ($tousLesEquipements as $i => $e) {
-            if (isset($e['categorie_id'])) {
-                $tousLesEquipements[$i]['categorie'] = $categories[$e['categorie_id']] ?? null;
-            }
-            if (isset($e['emplacement_id'])) {
-                $tousLesEquipements[$i]['emplacement'] = $emplacements[$e['emplacement_id']] ?? null;
-            }
-        }
-
-        return $tousLesEquipements;
-    }
-
-    /**
-     * Filtres de la liste des équipements disponibles : retrait des déjà
-     * ajoutés, catégorie, EPI, en service, emplacement, dernier contrôle.
-     * Sémantique conservée telle quelle (y compris les cas connus).
-     */
-    private function filterEquipementsDisponibles(array $equipementsDisponibles, array $idsDejaAjoutes, array $filtres): array
+    private function filterEquipementsDisponibles(array $equipements, array $idsDejaAjoutes, array $filtres): array
     {
-        $categorie_id = $filtres['categorie_id'];
-        $filter_epi = $filtres['epi'];
-        $en_service = $filtres['en_service'];
-        $emplacement_id = $filtres['emplacement_id'];
-        $dernier_controle = $filtres['dernier_controle'];
+        $equipements = array_filter($equipements, static fn (array $e): bool =>
+            !in_array($e['id'], $idsDejaAjoutes) && AjoutControle::refus($e) === null);
 
-        // [Prêt de matériel] Un matériel prêté n'est pas contrôlable.
-        $equipementsDisponibles = array_filter($equipementsDisponibles, function($e) use ($idsDejaAjoutes) {
-            return !in_array($e['id'], $idsDejaAjoutes)
-                && (int) ($e['statut'] ?? 0) !== EquipementStatut::PRETE->value;
-        });
-
-        if ($categorie_id) {
-            $equipementsDisponibles = array_filter($equipementsDisponibles, function($e) use ($categorie_id) {
-                return isset($e['categorie_id']) && $e['categorie_id'] == $categorie_id;
-            });
-        }
-        if ($filter_epi !== null) {
-            $equipementsDisponibles = array_filter($equipementsDisponibles, function($e) use ($filter_epi) {
-                return isset($e['categorie']['est_epi']) && $e['categorie']['est_epi'] == $filter_epi;
-            });
-        }
-        if ($en_service !== null) {
-            $today = date('Y-m-d');
-            if ($en_service === 'oui') {
-                $equipementsDisponibles = array_filter($equipementsDisponibles, function($e) use ($today) {
-                    return !isset($e['date_fin_utilisation']) || $e['date_fin_utilisation'] > $today;
-                });
-            } elseif ($en_service === 'non') {
-                $equipementsDisponibles = array_filter($equipementsDisponibles, function($e) use ($today) {
-                    return isset($e['date_fin_utilisation']) && $e['date_fin_utilisation'] <= $today;
-                });
-            }
-        }
-        if ($emplacement_id !== null) {
-            if ($emplacement_id === 'null') {
-                $equipementsDisponibles = array_filter($equipementsDisponibles, function($e) {
-                    return !isset($e['emplacement_id']) || $e['emplacement_id'] === null;
-                });
-            } else {
-                $equipementsDisponibles = array_filter($equipementsDisponibles, function($e) use ($emplacement_id) {
-                    return isset($e['emplacement_id']) && $e['emplacement_id'] == $emplacement_id;
-                });
-            }
-        }
-
-        if ($dernier_controle !== null) {
-            $oneYearAgo = date('Y-m-d', strtotime('-1 year'));
-            if ($dernier_controle === 'plus_1_an') {
-                $equipementsDisponibles = array_filter($equipementsDisponibles, function($e) use ($oneYearAgo) {
-                    return isset($e['date_dernier_controle']) && $e['date_dernier_controle'] >= $oneYearAgo;
-                });
-            } elseif ($dernier_controle === 'moins_1_an') {
-                $equipementsDisponibles = array_filter($equipementsDisponibles, function($e) use ($oneYearAgo) {
-                    return !isset($e['date_dernier_controle']) || $e['date_dernier_controle'] < $oneYearAgo;
-                });
-            }
-        }
-
-        return $equipementsDisponibles;
-    }
-
-    /**
-     * Tri de la liste des équipements disponibles (reference/libelle/categorie).
-     */
-    private function sortEquipementsBy(array $equipementsDisponibles, string $orderBy, string $orderDir): array
-    {
-        if ($orderBy === 'reference') {
-            usort($equipementsDisponibles, function($a, $b) use ($orderDir) {
-                return $orderDir === 'asc' ? strcmp($a['reference'], $b['reference']) : strcmp($b['reference'], $a['reference']);
-            });
-        } elseif ($orderBy === 'libelle') {
-            usort($equipementsDisponibles, function($a, $b) use ($orderDir) {
-                return $orderDir === 'asc' ? strcmp($a['libelle'], $b['libelle']) : strcmp($b['libelle'], $a['libelle']);
-            });
-        } elseif ($orderBy === 'categorie') {
-            usort($equipementsDisponibles, function($a, $b) use ($orderDir) {
-                $a_cat = $a['categorie']['libelle'] ?? '';
-                $b_cat = $b['categorie']['libelle'] ?? '';
-                return $orderDir === 'asc' ? strcmp($a_cat, $b_cat) : strcmp($b_cat, $a_cat);
-            });
-        }
-
-        return $equipementsDisponibles;
+        return FiltreEquipements::filtrer($equipements, [
+            'categorie' => $filtres['categorie_id'],
+            'epi' => $filtres['epi'],
+            'en_service' => $filtres['en_service'],
+            'emplacement' => $filtres['emplacement_id'],
+            'dernier_controle' => $filtres['dernier_controle'],
+        ], date('Y-m-d'));
     }
 
     public function addEquipement(Request $request)
@@ -901,30 +777,22 @@ class ControleController extends AbstractController
             return $this->redirectTo('/admin/controles');
         }
 
-        // [Prêt de matériel] Un matériel prêté n'est pas contrôlable.
         $equipement = $this->equipementManager()->findId($equipement_id);
-        if ($equipement && (int) ($equipement['statut'] ?? 0) === EquipementStatut::PRETE->value) {
-            $this->session->getFlashBag()->add('error', Traducteur::t(
-                '{reference} est prêté : il ne peut être contrôlé qu\'après son retour.',
-                ['reference' => $equipement['reference'] ?? Traducteur::t('Cet équipement')]
-            ));
+        if (!$equipement) {
+            $this->session->getFlashBag()->add('error', Traducteur::t('Équipement non trouvé.'));
+            return $this->redirectTo("/admin/controles/edit/$controle_id");
+        }
+        if (($refus = AjoutControle::refus($equipement)) !== null) {
+            $this->session->getFlashBag()->add('error', $refus);
             return $this->redirectTo("/admin/controles/edit/$controle_id");
         }
 
-        $ligneManager = $this->controleLigneManager();
-        $ligne_id = $ligneManager->save([
-            'controle_id' => $controle_id,
-            'equipement_id' => $equipement_id,
-            'remarque' => null,
-            'date_controle' => null,
-            'statut' => 'a_controler'
-        ]);
-
         // Ouvrir directement la fiche contrôle de l'équipement ajouté
-        // (saisie du statut / remarque / date). Repli sur la page du
-        // contrôle si l'ID de la ligne n'a pas pu être récupéré.
-        if ($ligne_id) {
-            return $this->redirectTo("/admin/controles/update-ligne/$ligne_id");
+        // (saisie du statut / remarque / date), ou déjà présent (double
+        // envoi). Repli sur la page du contrôle si la ligne est introuvable.
+        $ajout = AjoutControle::ajouter($this->controleLigneManager(), $controle_id, $equipement_id);
+        if ($ajout['ligne_id'] !== null) {
+            return $this->redirectTo('/admin/controles/update-ligne/' . $ajout['ligne_id']);
         }
 
         return $this->redirectTo("/admin/controles/edit/$controle_id");
@@ -987,7 +855,8 @@ class ControleController extends AbstractController
             $ligne['remarque'] = is_string($remarqueRaw)
             ? mb_substr($remarqueRaw, 0, 2000)
             : null;
-            $ligne['date_controle'] = $request->request->get('date_controle');
+            $dateControle = self::lireDateControle($request->request->get('date_controle'));
+            $ligne['date_controle'] = $dateControle;
             $ligne['statut'] = $statutEnum->value;
 
             $equipementManager = $this->equipementManager();
@@ -1002,6 +871,13 @@ class ControleController extends AbstractController
                 && $statutEnum === ControleLigneStatut::CONTROLE_OK
                 && $request->request->has('textile_remplace')
             ) ? 1 : 0;
+
+            // Date vide ou invalide : le formulaire est réaffiché avec la
+            // saisie, rien n'est enregistré.
+            if ($dateControle === null) {
+                $this->session->getFlashBag()->add('error', Traducteur::t('Date du contrôle invalide.'));
+                return $this->afficherLigne($ligne, $equipement, $retourScanner);
+            }
 
             $ligneManager->save($ligne);
 
@@ -1024,12 +900,34 @@ class ControleController extends AbstractController
             return $this->redirectTo("/admin/controles/edit/{$controle['id']}");
         }
 
+        return $this->afficherLigne($ligne, $this->equipementManager()->findId($ligne['equipement_id']), $retourScanner);
+    }
+
+    /**
+     * Date du contrôle saisie (champ datetime-local, ou date seule), au
+     * format de la base ; null si vide ou invalide.
+     */
+    private static function lireDateControle(mixed $valeur): ?string
+    {
+        if (!is_string($valeur)) {
+            return null;
+        }
+        foreach (['Y-m-d\\TH:i', 'Y-m-d\\TH:i:s', 'Y-m-d H:i:s', 'Y-m-d H:i', 'Y-m-d'] as $format) {
+            $date = \DateTimeImmutable::createFromFormat('!' . $format, $valeur);
+            if ($date !== false && $date->format($format) === $valeur) {
+                return $date->format('Y-m-d H:i:s');
+            }
+        }
+        return null;
+    }
+
+    /** Formulaire d'une ligne de contrôle. */
+    private function afficherLigne(array $ligne, ?array $equipement, bool $retourScanner): Response
+    {
         if (is_null($ligne['date_controle'])) {
             $ligne['date_controle'] = date('Y-m-d H:i:s');
         }
 
-        $equipementManager = $this->equipementManager();
-        $equipement = $equipementManager->findId($ligne['equipement_id']);
         if ($equipement) {
             $ligne['reference'] = $equipement['reference'] ?? '';
             $ligne['libelle'] = $equipement['libelle'] ?? '';
@@ -1182,6 +1080,7 @@ class ControleController extends AbstractController
         // ajout d'un statut non géré ici) ne laisse l'équipement dans un
         // état incohérent sans trace.
         $equipementManager = $this->equipementManager();
+        $restesPretes = [];
         foreach ($lignes as $ligne) {
             $equipement = $equipementManager->findId($ligne['equipement_id']);
             if (!$equipement) {
@@ -1214,10 +1113,18 @@ class ControleController extends AbstractController
                 $equipement['date_fin_utilisation'] = $nouvelleLimite;
             }
 
+            $prete = (int) ($equipement['statut'] ?? 0) === EquipementStatut::PRETE->value;
+            if ($prete && $statutLigne === ControleLigneStatut::CONTROLE_OK) {
+                $restesPretes[] = $equipement['reference'] ?? '#' . $equipement['id'];
+            }
             match ($statutLigne) {
             ControleLigneStatut::HORS_SERVICE => $equipement['statut'] = EquipementStatut::HORS_SERVICE->value,
             ControleLigneStatut::CONTROLE_KO  => $equipement['statut'] = EquipementStatut::EN_MAINTENANCE->value,
-            ControleLigneStatut::CONTROLE_OK  => $equipement['statut'] = EquipementStatut::DISPONIBLE->value,
+            // [2026-12-25] Prêté depuis son ajout au contrôle : le prêt court
+            // toujours, seul son retour lève le statut « Prêté ».
+            ControleLigneStatut::CONTROLE_OK  => $equipement['statut'] = $prete
+                ? EquipementStatut::PRETE->value
+                : EquipementStatut::DISPONIBLE->value,
             // [Prêt de matériel — migration 016] Matériel introuvable lors du contrôle.
             ControleLigneStatut::EGARE        => $equipement['statut'] = EquipementStatut::EGARE->value,
             ControleLigneStatut::A_CONTROLER  => error_log(sprintf(
@@ -1266,6 +1173,12 @@ class ControleController extends AbstractController
         }
 
         $this->session->getFlashBag()->add('success', Traducteur::t('Contrôle clôturé avec succès (remarques chiffrées).'));
+        if ($restesPretes !== []) {
+            $this->session->getFlashBag()->add('note', Traducteur::t(
+                'Toujours « Prêté » (prêt en cours) : {liste}.',
+                ['liste' => implode(', ', $restesPretes)]
+            ));
+        }
         return $this->redirectTo('/admin/controles');
     }
 

@@ -8,6 +8,7 @@ use Epiclub\Controller\QrRedirectController;
 use Epiclub\Domain\ControleLigneManager;
 use Epiclub\Domain\ControleManager;
 use Epiclub\Domain\EquipementManager;
+use Epiclub\Engine\QrCodeGenerator;
 use Epiclub\Engine\Session;
 use Epiclub\Tests\Unit\Controller\Support\TestableQrRedirectController;
 use PHPUnit\Framework\TestCase;
@@ -188,6 +189,27 @@ final class QrRedirectControllerActionsTest extends TestCase
 
         self::assertSame(Response::HTTP_NOT_FOUND, $response->getStatusCode());
         self::assertSame(['error' => 'Ressource non trouvée'], json_decode((string) $response->getContent(), true));
+    }
+
+    /** Le QR sauvegardé porte l'URL lue par les scanners, comme l'étiquette. */
+    public function testSaveQrEncodeLUrlDeLEquipement(): void
+    {
+        $generateur = $this->getMockBuilder(QrCodeGenerator::class)->disableOriginalConstructor()->getMock();
+        $generateur->expects(self::once())->method('generateAndSave')
+            ->with('equipement_5', self::matchesRegularExpression('#^https?://[^/]+/qr/5$#'))
+            ->willReturn('/tmp/equipement_5.png');
+        $session = $this->createMock(Session::class);
+        $session->method('isGranted')->willReturn(true);
+        $equipements = $this->makeEquipementManager(['id' => 5, 'reference' => 'REF', 'libelle' => 'Corde']);
+
+        $controller = new class ($session, $equipements, $generateur) extends QrRedirectController {
+            public function __construct(Session $s, private EquipementManager $e, private QrCodeGenerator $g) { parent::__construct($s); }
+            protected function equipementManager(): EquipementManager { return $this->e; }
+            protected function qrCodeGenerator(): QrCodeGenerator { return $this->g; }
+            protected function updateLastActivity() {}
+        };
+
+        self::assertSame(Response::HTTP_OK, $controller->saveQr($this->makeRequest('/qr/save/5', 5))->getStatusCode());
     }
 
     public function testApiGenerateQrWithoutIdReturns400Json(): void

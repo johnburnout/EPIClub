@@ -106,18 +106,7 @@ class JournalController extends AbstractController
             return $this->redirectTo('/journaux');
         }
 
-        // Déchiffrer les remarques générales du contrôle
-        if (!empty($controle['hash_remarques'])) {
-            $controle['hash_remarques'] = $this->encryptionService->decrypt($controle['hash_remarques']);
-        }
-
-        $lignes = $this->journalManager->getLignesControle((int)$id);
-        // Déchiffrer les remarques de chaque ligne
-        foreach ($lignes as &$ligne) {
-            if (!empty($ligne['remarque'])) {
-                $ligne['remarque'] = $this->encryptionService->decrypt($ligne['remarque']);
-            }
-        }
+        [$controle, $lignes] = $this->avecRemarques($controle);
 
         return $this->render('journaux/voir.twig', [
             'controle' => $controle,
@@ -147,18 +136,7 @@ class JournalController extends AbstractController
             return $this->redirectTo('/journaux');
         }
 
-        // Déchiffrer les remarques générales
-        if (!empty($controle['hash_remarques'])) {
-            $controle['hash_remarques'] = $this->encryptionService->decrypt($controle['hash_remarques']);
-        }
-
-        $lignes = $this->journalManager->getLignesControle((int)$id);
-        // Déchiffrer les remarques de chaque ligne
-        foreach ($lignes as &$ligne) {
-            if (!empty($ligne['remarque'])) {
-                $ligne['remarque'] = $this->encryptionService->decrypt($ligne['remarque']);
-            }
-        }
+        [$controle, $lignes] = $this->avecRemarques($controle);
 
         // Génération du HTML pour le PDF
         $html = $this->generatePdfHtml($controle, $lignes);
@@ -182,6 +160,25 @@ class JournalController extends AbstractController
             'Content-Disposition' => 'inline; filename="' . $filename . '"',
             'Content-Length' => strlen($output)
         ]);
+    }
+
+    /**
+     * Contrôle et ses lignes, remarques lisibles (déchiffrées, ou restées
+     * en clair pour les plus anciennes).
+     *
+     * @return array{0: array<string, mixed>, 1: array<int, array<string, mixed>>}
+     */
+    private function avecRemarques(array $controle): array
+    {
+        $controle['hash_remarques'] = $this->encryptionService->lire($controle['hash_remarques'] ?? null);
+
+        $lignes = $this->journalManager->getLignesControle((int) $controle['id']);
+        foreach ($lignes as &$ligne) {
+            $ligne['remarque'] = $this->encryptionService->lire($ligne['remarque'] ?? null);
+        }
+        unset($ligne);
+
+        return [$controle, $lignes];
     }
 
     /**
