@@ -3184,4 +3184,8 @@ Fecha: {date}',
         => 'Se aplica a todos los usuarios, a la página de inicio de sesión y a los correos. En modo automático, cada persona ve la aplicación en el idioma de su navegador (francés si no está disponible).',
     'La langue choisie n\'est pas proposée.'
         => 'El idioma elegido no está disponible.',
+    'Date du contrôle invalide.'
+        => 'Fecha de la inspección no válida.',
+    'Toujours « Prêté » (prêt en cours) : {liste}.'
+        => 'Sigue «Prestado» (préstamo en curso): {liste}.',
 ];

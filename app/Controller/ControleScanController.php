@@ -3,6 +3,7 @@
 namespace Epiclub\Controller;
 
 use Epiclub\Engine\Traducteur;
+use Epiclub\Domain\AjoutControle;
 use Epiclub\Domain\ControleLigneManager;
 use Epiclub\Domain\ControleManager;
 use Epiclub\Domain\EquipementManager;
@@ -116,12 +117,8 @@ class ControleScanController extends AbstractController
             ]);
         }
 
-        // [Prêt de matériel] Un matériel prêté n'est pas contrôlable.
-        if ((int) ($equipement['statut'] ?? 0) === \Epiclub\Enum\EquipementStatut::PRETE->value) {
-            return new JsonResponse([
-                'statut' => 'erreur',
-                'message' => Traducteur::t('{reference} est prêté : il ne peut être contrôlé qu\'après son retour.', ['reference' => $equipement['reference']]),
-            ]);
+        if (($refus = AjoutControle::refus($equipement)) !== null) {
+            return new JsonResponse(['statut' => 'erreur', 'message' => $refus]);
         }
 
         $base = [
@@ -130,22 +127,13 @@ class ControleScanController extends AbstractController
             'controle' => $controle['libelle'],
         ];
 
-        // Déjà dans le contrôle ? (addEquipement() retourne true aussi
-        // dans ce cas — le doublon est distingué ici pour l'affichage)
-        $statut = 'ajoute';
-        if ($this->controleLigneManager()->findByControleAndEquipement($controle['id'], $equipementId)) {
-            $statut = 'deja';
-        } else {
-            $this->controleLigneManager()->addEquipement((int) $controle['id'], $equipementId);
-        }
-
         // [2026-10-20] Ouverture de la fiche contrôle de l'équipement,
         // avec retour au scanner après enregistrement.
-        $ligne = $this->controleLigneManager()->findByControleAndEquipement((int) $controle['id'], $equipementId);
-        if ($ligne) {
-            $base['redirect'] = '/admin/controles/update-ligne/' . $ligne['id'] . '?retour=scanner';
+        $ajout = AjoutControle::ajouter($this->controleLigneManager(), (int) $controle['id'], $equipementId);
+        if ($ajout['ligne_id'] !== null) {
+            $base['redirect'] = '/admin/controles/update-ligne/' . $ajout['ligne_id'] . '?retour=scanner';
         }
 
-        return new JsonResponse(['statut' => $statut] + $base);
+        return new JsonResponse(['statut' => $ajout['deja'] ? 'deja' : 'ajoute'] + $base);
     }
 }

@@ -3184,4 +3184,8 @@ Date: {date}',
         => 'Applies to all users, the login page and emails. In automatic mode, everyone sees the application in their browser\'s language (French if it is not offered).',
     'La langue choisie n\'est pas proposée.'
         => 'The chosen language is not offered.',
+    'Date du contrôle invalide.'
+        => 'Invalid inspection date.',
+    'Toujours « Prêté » (prêt en cours) : {liste}.'
+        => 'Still “On loan” (loan in progress): {liste}.',
 ];

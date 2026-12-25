@@ -5,6 +5,7 @@ namespace Epiclub\Controller;
 use Epiclub\Engine\Traducteur;
 use Epiclub\Domain\EquipementManager;
 use Epiclub\Domain\ControleManager;
+use Epiclub\Domain\AjoutControle;
 use Epiclub\Domain\ControleLigneManager;
 use Epiclub\Engine\AbstractController;
 use Epiclub\Engine\QrCodeGenerator;
@@ -104,14 +105,13 @@ class QrRedirectController extends AbstractController
             ? $this->findControleEnCours($id, $user['id'])
             : null;
         if ($controleEnCours) {
-            $controleLigne = $this->findControleLigneByEquipement($controleEnCours['id'], $id);
-            if ($controleLigne) {
-                return $this->redirectTo('/admin/controles/update-ligne/' . $controleLigne['id']);
+            if (($refus = AjoutControle::refus($equipement)) !== null) {
+                $this->addFlash('error', $refus);
+                return $this->redirectTo('/equipements/equipement-' . $id);
             }
-            $this->addEquipementToControle($id, $controleEnCours['id']);
-            $newLigne = $this->findControleLigneByEquipement($controleEnCours['id'], $id);
-            if ($newLigne) {
-                return $this->redirectTo('/admin/controles/update-ligne/' . $newLigne['id']);
+            $ajout = AjoutControle::ajouter($this->controleLigneManager(), (int) $controleEnCours['id'], $id);
+            if ($ajout['ligne_id'] !== null) {
+                return $this->redirectTo('/admin/controles/update-ligne/' . $ajout['ligne_id']);
             }
             return $this->redirectTo('/admin/controles/edit/' . $controleEnCours['id']);
         }
@@ -314,16 +314,9 @@ class QrRedirectController extends AbstractController
         $baseUrl = $this->getBaseUrl();
         $qrUrl = $baseUrl . '/qr/' . $id;
 
-        $qrData = json_encode([
-            'id' => (int)$equipement['id'],
-            'reference' => $equipement['reference'],
-            'libelle' => $equipement['libelle'],
-            'url' => $qrUrl
-        ]);
-
         try {
             $filename = 'equipement_' . $id;
-            $filePath = $this->qrCodeGenerator()->generateAndSave($filename, $qrData, 300);
+            $filePath = $this->qrCodeGenerator()->generateAndSave($filename, $qrUrl, 300);
 
             return new JsonResponse([
                 'success' => true,
@@ -382,11 +375,6 @@ class QrRedirectController extends AbstractController
         return $this->controleManager()->findActiveByUser($userId) ?: null;
     }
 
-    private function addEquipementToControle(int $equipementId, int $controleId): bool
-    {
-        return $this->controleLigneManager()->addEquipement($controleId, $equipementId);
-    }
-
     /**
      * Récupère l'utilisateur actuellement connecté
      */
@@ -415,14 +403,6 @@ class QrRedirectController extends AbstractController
     private function addFlash(string $type, string $message): void
     {
         $this->session->getFlashBag()->add($type, $message);
-    }
-
-    /**
-     * Récupère la ligne de contrôle pour un équipement dans un contrôle donné
-     */
-    private function findControleLigneByEquipement(int $controleId, int $equipementId): ?array
-    {
-        return $this->controleLigneManager()->findByControleAndEquipement($controleId, $equipementId);
     }
 
     /**

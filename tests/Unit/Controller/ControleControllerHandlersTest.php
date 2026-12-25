@@ -211,7 +211,7 @@ final class ControleControllerHandlersTest extends TestCase
         );
 
         $request = Request::create('/admin/controles/update-ligne/10?retour=scanner', 'POST', [
-            'id' => '10', 'statut' => 'controle_ok', 'csrf_token' => 'test-csrf-token',
+            'id' => '10', 'statut' => 'controle_ok', 'date_controle' => '2026-10-20T10:00', 'csrf_token' => 'test-csrf-token',
         ]);
 
         $result = $controller->updateLigne($request);
@@ -399,20 +399,19 @@ final class ControleControllerHandlersTest extends TestCase
         $ligneManager = $this->getMockBuilder(ControleLigneManager::class)
             ->disableOriginalConstructor()
             ->getMock();
-        // ⚠️ save() DOIT être appelé une fois avec la nouvelle ligne et
-        //    retourne l'ID inséré (lastInsertId)
-        $ligneManager->expects(self::once())
-            ->method('save')
-            ->with(self::callback(static function (array $ligne) {
-                return $ligne['controle_id'] === 5
-                    && $ligne['equipement_id'] === 42
-                    && $ligne['statut'] === 'a_controler';
-            }))
-            ->willReturn('123');
+        // Ligne absente, puis ajoutée une seule fois et retrouvée.
+        $ligneManager->method('findByControleAndEquipement')->willReturnOnConsecutiveCalls(null, ['id' => 123]);
+        $ligneManager->expects(self::once())->method('addEquipement')->with(5, 42)->willReturn(true);
+
+        $equipementManager = $this->getMockBuilder(EquipementManager::class)
+            ->disableOriginalConstructor()
+            ->getMock();
+        $equipementManager->method('findId')->willReturn(['id' => 42, 'reference' => '26CAS042', 'statut' => 0]);
 
         $controller = $this->makeControllerWith(
             controleManager: $controleManager,
             controleLigneManager: $ligneManager,
+            equipementManager: $equipementManager,
         );
 
         $request = $this->makePostRequest([
@@ -445,12 +444,18 @@ final class ControleControllerHandlersTest extends TestCase
         $ligneManager = $this->getMockBuilder(ControleLigneManager::class)
             ->disableOriginalConstructor()
             ->getMock();
-        // ID non récupéré (falsy) → repli sur la page du contrôle
-        $ligneManager->method('save')->willReturn('');
+        // Ligne non retrouvée → repli sur la page du contrôle
+        $ligneManager->method('findByControleAndEquipement')->willReturn(null);
+
+        $equipementManager = $this->getMockBuilder(EquipementManager::class)
+            ->disableOriginalConstructor()
+            ->getMock();
+        $equipementManager->method('findId')->willReturn(['id' => 42, 'reference' => '26CAS042', 'statut' => 0]);
 
         $controller = $this->makeControllerWith(
             controleManager: $controleManager,
             controleLigneManager: $ligneManager,
+            equipementManager: $equipementManager,
         );
 
         $request = $this->makePostRequest([

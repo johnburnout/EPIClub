@@ -48,7 +48,7 @@
 
         <div class="mb-3">
             <label for="date_controle" class="form-label">{{ 'Date du contrôle'|trans }}</label>
-            <input type="datetime-local" name="date_controle" id="date_controle" class="form-control"
+            <input type="datetime-local" name="date_controle" id="date_controle" class="form-control" required
                 value="{{ ligne.date_controle ? ligne.date_controle|date('Y-m-d\\TH:i') : '' }}">
         </div>
 

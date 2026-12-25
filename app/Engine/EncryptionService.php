@@ -111,6 +111,26 @@ class EncryptionService
     }
 
     /**
+     * Texte à afficher : valeur déchiffrée, ou la valeur elle-même si elle
+     * est restée en clair (données antérieures au chiffrement). null si
+     * elle est vide, ou chiffrée mais indéchiffrable (clé changée).
+     */
+    public function lire(?string $valeur): ?string
+    {
+        if ($valeur === null || $valeur === '') {
+            return null;
+        }
+        $texte = $this->decrypt($valeur);
+        if ($texte !== null) {
+            return $texte;
+        }
+        // Base64 d'au moins un IV et un bloc (32 octets) : ancien format chiffré.
+        $chiffre = str_starts_with($valeur, self::PREFIX_V2)
+            || strlen((string) base64_decode($valeur, true)) >= 32;
+        return $chiffre ? null : $valeur;
+    }
+
+    /**
      * Chiffre une valeur (format v2, AES-256-GCM).
      * Retourne toujours un ciphertext non vide.
      */

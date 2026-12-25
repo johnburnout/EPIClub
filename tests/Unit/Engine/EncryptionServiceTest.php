@@ -50,6 +50,23 @@ final class EncryptionServiceTest extends TestCase
     }
 
     // ==================================================================
+    // lire() — texte à afficher
+    // ==================================================================
+
+    public function testLire(): void
+    {
+        $service = $this->service();
+        self::assertNull($service->lire(null));
+        self::assertNull($service->lire(''));
+        self::assertSame('Sangle usée', $service->lire($service->encrypt('Sangle usée')));
+        self::assertSame('Ancienne remarque en clair', $service->lire('Ancienne remarque en clair'));
+        self::assertSame('OK', $service->lire('OK'));
+        // Chiffré avec une autre clé : jamais affiché tel quel.
+        self::assertNull($service->lire('v2:' . base64_encode(random_bytes(60))));
+        self::assertNull($service->lire(base64_encode(random_bytes(47))));
+    }
+
+    // ==================================================================
     // decrypt() — cas dégradés (retournent null, pas l'input)
     // ==================================================================
 

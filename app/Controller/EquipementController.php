@@ -9,6 +9,7 @@ use Epiclub\Domain\EmplacementManager;
 use Epiclub\Domain\AcquisitionManager;
 use Epiclub\Domain\FournisseurManager;
 use Epiclub\Domain\DissociationLot;
+use Epiclub\Domain\FiltreEquipements;
 use Epiclub\Domain\JournalActiviteManager;
 use Epiclub\Domain\RegroupementLot;
 use Epiclub\Domain\ReferenceGenerator;
@@ -298,42 +299,24 @@ class EquipementController extends AbstractController
         $categorieManager = $this->categorieManager();
         $emplacementManager = $this->emplacementManager();
         
-        // Récupération des filtres
-        $categorie_id = $request->query->get('categorie');
-        $filter_epi = $request->query->get('epi');
-        $en_service = $request->query->get('en_service');
-        $emplacement_id = $request->query->get('emplacement');
-        $dernier_controle = $request->query->get('dernier_controle');
-        $order_by = $request->query->get('order_by', 'categorie');
-        $order_dir = $request->query->get('order_dir', 'asc');
-        $acquisition_id = $request->query->get('acquisition'); // AJOUT
-        
-        if ($categorie_id === '') $categorie_id = null;
-        if ($filter_epi === '') $filter_epi = null;
-        if ($en_service === '') $en_service = null;
-        if ($emplacement_id === '') $emplacement_id = null;
-        if ($dernier_controle === '') $dernier_controle = null;
-        if ($acquisition_id === '') $acquisition_id = null; // AJOUT
-        
-        // Chargement des équipements avec relations
-        $equipements = $equipementManager->findAll();
-        foreach ($equipements as $i => $equipement) {
-            if (isset($equipement['categorie_id'])) {
-                $equipements[$i]['categorie'] = $categorieManager->findId($equipement['categorie_id']);
-            }
-            if (isset($equipement['emplacement_id'])) {
-                $equipements[$i]['emplacement'] = $emplacementManager->findId($equipement['emplacement_id']);
-            }
-        }
-        
-        // --- Filtres ---
-        if ($categorie_id) {
-            $equipements = array_filter($equipements, function($e) use ($categorie_id) {
-                return isset($e['categorie_id']) && $e['categorie_id'] == $categorie_id;
-            });
-        }
-        
-        // AJOUT : Filtre par acquisition
+        $order_by = (string) $request->query->get('order_by', 'categorie');
+        $order_dir = (string) $request->query->get('order_dir', 'asc');
+        $acquisition_id = $request->query->get('acquisition');
+
+        // Relations, puis filtres communs à la fiche d'un contrôle
+        $equipements = FiltreEquipements::filtrer(
+            FiltreEquipements::avecRelations($equipementManager->findAll(), $categorieManager, $emplacementManager),
+            [
+                'categorie' => $request->query->get('categorie'),
+                'epi' => $request->query->get('epi'),
+                'en_service' => $request->query->get('en_service'),
+                'emplacement' => $request->query->get('emplacement'),
+                'dernier_controle' => $request->query->get('dernier_controle'),
+            ],
+            date('Y-m-d')
+        );
+
+        // --- Filtres propres à la liste ---
         if ($acquisition_id) {
             $equipements = array_filter($equipements, function($e) use ($acquisition_id) {
                 return isset($e['acquisition_id']) && $e['acquisition_id'] == $acquisition_id;
@@ -354,44 +337,9 @@ class EquipementController extends AbstractController
             });
         }
         
-        if ($filter_epi !== null) {
-            $equipements = array_filter($equipements, function($e) use ($filter_epi) {
-                return isset($e['categorie']['est_epi']) && $e['categorie']['est_epi'] == $filter_epi;
-            });
-        }
-        if ($en_service !== null) {
-            $today = date('Y-m-d');
-            if ($en_service === 'oui') {
-                $equipements = array_filter($equipements, function($e) use ($today) {
-                    return !isset($e['date_fin_utilisation']) || $e['date_fin_utilisation'] > $today;
-                });
-            } elseif ($en_service === 'non') {
-                $equipements = array_filter($equipements, function($e) use ($today) {
-                    return isset($e['date_fin_utilisation']) && $e['date_fin_utilisation'] <= $today;
-                });
-            }
-        }
-        if ($emplacement_id !== null) {
-            if ($emplacement_id === 'null') {
-                $equipements = array_filter($equipements, function($e) {
-                    return !isset($e['emplacement_id']) || $e['emplacement_id'] === null;
-                });
-            } else {
-                $equipements = array_filter($equipements, function($e) use ($emplacement_id) {
-                    return isset($e['emplacement_id']) && $e['emplacement_id'] == $emplacement_id;
-                });
-            }
-        }
-        // Recherche texte (référence ou libellé, insensible à la casse) —
-        // utile pour retrouver les équipements identiques.
-        $recherche = self::recherche($request);
-        if ($recherche !== null) {
-            $aiguille = mb_strtolower($recherche);
-            $equipements = array_filter($equipements, function($e) use ($aiguille) {
-                return str_contains(mb_strtolower((string) ($e['libelle'] ?? '')), $aiguille)
-                    || str_contains(mb_strtolower((string) ($e['reference'] ?? '')), $aiguille);
-            });
-        }
+        // Recherche texte (référence ou libellé, sans tenir compte des
+        // majuscules ni des accents) : retrouve les équipements identiques.
+        $equipements = FiltreEquipements::rechercher($equipements, self::recherche($request));
 
         // [Tableau de bord] Équipements à renouveler : date de fin
         // d'utilisation <= fin_avant (y compris déjà échus), hors
@@ -415,41 +363,7 @@ class EquipementController extends AbstractController
                 return self::nonVerifieAvant($e, $non_verifie_avant);
             });
         }
-        if ($dernier_controle !== null) {
-            $oneYearAgo = date('Y-m-d', strtotime('-1 year'));
-            if ($dernier_controle === 'plus_1_an') {
-                $equipements = array_filter($equipements, function($e) use ($oneYearAgo) {
-                    return isset($e['date_dernier_controle']) && $e['date_dernier_controle'] >= $oneYearAgo;
-                });
-            } elseif ($dernier_controle === 'moins_1_an') {
-                $equipements = array_filter($equipements, function($e) use ($oneYearAgo) {
-                    return !isset($e['date_dernier_controle']) || $e['date_dernier_controle'] < $oneYearAgo;
-                });
-            }
-        }
-        
-        // --- Tri ---
-        if ($order_by === 'categorie') {
-            usort($equipements, function($a, $b) use ($order_dir) {
-                $a_cat = $a['categorie']['libelle'] ?? '';
-                $b_cat = $b['categorie']['libelle'] ?? '';
-                return $order_dir === 'asc' ? strcmp($a_cat, $b_cat) : strcmp($b_cat, $a_cat);
-            });
-        } elseif ($order_by === 'date_fin') {
-            usort($equipements, function($a, $b) use ($order_dir) {
-                $a_date = $a['date_fin_utilisation'] ?? '9999-12-31';
-                $b_date = $b['date_fin_utilisation'] ?? '9999-12-31';
-                return $order_dir === 'asc' ? strcmp($a_date, $b_date) : strcmp($b_date, $a_date);
-            });
-        } elseif ($order_by === 'date_dernier_controle') {
-            usort($equipements, function($a, $b) use ($order_dir) {
-                $a_date = $a['date_dernier_controle'] ?? '1970-01-01';
-                $b_date = $b['date_dernier_controle'] ?? '1970-01-01';
-                return $order_dir === 'asc' ? strcmp($a_date, $b_date) : strcmp($b_date, $a_date);
-            });
-        }
-        
-        return array_values($equipements); // ré-indexation
+        return FiltreEquipements::trier($equipements, $order_by, $order_dir);
     }
     
     // --------------------------------------------------------------

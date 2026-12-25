@@ -3184,4 +3184,8 @@ Data: {date}',
         => 'Si applica a tutti gli utenti, alla pagina di accesso e alle email. In modalità automatica, ognuno vede l\'applicazione nella lingua del proprio browser (francese se non è disponibile).',
     'La langue choisie n\'est pas proposée.'
         => 'La lingua scelta non è disponibile.',
+    'Date du contrôle invalide.'
+        => 'Data dell\'ispezione non valida.',
+    'Toujours « Prêté » (prêt en cours) : {liste}.'
+        => 'Ancora «In prestito» (prestito in corso): {liste}.',
 ];
