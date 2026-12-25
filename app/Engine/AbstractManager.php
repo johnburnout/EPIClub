@@ -13,7 +13,7 @@ abstract class AbstractManager
      * @param \PDO|null $pdo Connexion déjà ouverte (installeur en ligne de
      *                       commande : la base n'est pas encore décrite
      *                       dans .env.local.php). Par défaut, la connexion
-     *                       est ouverte depuis le fichier de configuration.
+     *                       partagée du fichier de configuration.
      */
     public function __construct(?\PDO $pdo = null)
     {
@@ -31,35 +31,29 @@ abstract class AbstractManager
 
         $config = include $configFile;
 
-        // Traiter DB_HOST qui peut contenir un port
-        $host = $config['DB_HOST'];
-        $port = null;
-        if (strpos($host, ':') !== false) {
-            $parts = explode(':', $host);
-            $host = $parts[0];
-            $port = $parts[1];
-        }
+        // [2026-12-26] Une seule connexion pour tous les managers.
+        $this->db = ConnexionBase::partagee($config);
+    }
 
-        $dsn = "mysql:host={$host};dbname={$config['DB_NAME']};charset=utf8mb4";
-        if ($port) {
-            $dsn .= ";port={$port}";
-        }
+    /**
+     * Transactions. La connexion étant partagée (ConnexionBase), elles
+     * couvrent les écritures de tous les managers, quel que soit celui qui
+     * les ouvre. Pas d'imbrication : une transaction à la fois.
+     */
+    public function beginTransaction(): void
+    {
+        $this->db->beginTransaction();
+    }
 
-        try {
-            $this->db = new \PDO(
-                $dsn,
-                $config['DB_USER'],
-                $config['DB_PASS'],
-                [
-                    \PDO::ATTR_DEFAULT_FETCH_MODE => \PDO::FETCH_ASSOC,
-                    \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
-                    \PDO::ATTR_EMULATE_PREPARES => false
-                ]
-            );
-        } catch (\PDOException $e) {
-            throw new \PDOException(
-                "Erreur de connexion à la base de données: " . $e->getMessage()
-            );
+    public function commit(): void
+    {
+        $this->db->commit();
+    }
+
+    public function rollBack(): void
+    {
+        if ($this->db->inTransaction()) {
+            $this->db->rollBack();
         }
     }
 

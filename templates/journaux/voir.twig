@@ -124,7 +124,7 @@
     </div>
 
     <div class="mt-3 d-flex gap-2">
-        <a href="/journaux" class="btn btn-secondary">
+        <a href="{{ url_liste('/journaux') }}" class="btn btn-secondary">
             <i class="bi bi-arrow-left"></i> {{ 'Retour à la liste'|trans }}
         </a>
         <a href="/journaux/pdf/{{ controle.id }}" class="btn btn-primary" target="_blank">

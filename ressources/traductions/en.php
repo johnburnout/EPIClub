@@ -3188,4 +3188,6 @@ Date: {date}',
         => 'Invalid inspection date.',
     'Toujours « Prêté » (prêt en cours) : {liste}.'
         => 'Still “On loan” (loan in progress): {liste}.',
+    'Une erreur est survenue pendant la clôture : rien n\'a été enregistré. Merci de réessayer.'
+        => 'An error occurred while closing the inspection: nothing was saved. Please try again.',
 ];

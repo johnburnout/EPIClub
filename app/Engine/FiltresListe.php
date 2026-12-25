@@ -37,6 +37,7 @@ final class FiltresListe
         '/admin/emplacements',
         '/admin/utilisateurs',
         '/admin/journal-activite',
+        '/journaux',
     ];
 
     /** Fiche d'un contrôle : lignes et équipements à ajouter, filtrables. */

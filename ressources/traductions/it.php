@@ -3188,4 +3188,6 @@ Data: {date}',
         => 'Data dell\'ispezione non valida.',
     'Toujours « Prêté » (prêt en cours) : {liste}.'
         => 'Ancora «In prestito» (prestito in corso): {liste}.',
+    'Une erreur est survenue pendant la clôture : rien n\'a été enregistré. Merci de réessayer.'
+        => 'Si è verificato un errore durante la chiusura: nulla è stato salvato. Riprova.',
 ];

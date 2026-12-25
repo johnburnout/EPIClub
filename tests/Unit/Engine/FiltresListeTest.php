@@ -35,6 +35,8 @@ final class FiltresListeTest extends TestCase
             'fiche contrôle'       => ['/admin/controles/edit/12', true],
             'acquisitions'         => ['/admin/acquisitions', true],
             'prêts'                => ['/prets', true],
+            'journaux'             => ['/journaux', true],
+            'journal'              => ['/journaux/3', false],
             'fiche équipement'     => ['/equipements/equipement-3', false],
             'fiche contrôle id 0'  => ['/admin/controles/edit/0', false],
             'ligne de contrôle'    => ['/admin/controles/update-ligne/4', false],

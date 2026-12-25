@@ -10,6 +10,30 @@ Les versions antérieures à 0.17.9 ne sont pas documentées ici ; se référer
 
 ## [Unreleased]
 
+## [v3.1.3] — 2026-12-26
+
+Clôture d'un contrôle tout ou rien, connexion à la base partagée et
+filtres des journaux conservés.
+
+### Fixed
+
+- **Clôture d'un contrôle interrompue.** Une erreur en cours de clôture
+  pouvait laisser un contrôle clôturé avec des équipements non mis à jour,
+  sans possibilité de le clôturer de nouveau. La clôture est désormais tout
+  ou rien : en cas d'erreur, le contrôle reste ouvert, rien n'est modifié et
+  un message invite à réessayer.
+- **Correction d'une acquisition** : l'acquisition et ses équipements sont
+  réellement enregistrés dans la même transaction.
+- **Filtres des journaux** conservés au retour vers la liste, comme pour
+  les autres listes (oubli de la v3.1.0).
+
+### Changed
+
+- Une seule connexion MySQL par page, au lieu de 5 à 9
+  (`ConnexionBase`). Coupée par le serveur pendant une opération longue
+  (sauvegarde, restauration), elle est rouverte.
+- Méthodes de transaction écrites une seule fois (`AbstractManager`).
+
 ## [v3.1.2] — 2026-12-25
 
 Correctifs : ajout à un contrôle, filtre « Dernier contrôle », QR code
