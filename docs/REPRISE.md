@@ -1,7 +1,7 @@
 # EPIClub — Fichier de reprise
 
-**Dernière mise à jour** : 2026-12-25 (revue de cohérence, ajout à un contrôle et filtres d'équipements : v3.1.2 ; localisation en anglais, espagnol et italien, PR #123 à #132 : v3.0.0 ; audit du 2026-11-10 traité : v3.0.1 ; passkey et cache des scripts : v3.0.2 ; lot sur la fiche contrôle et filtres des listes conservés : v3.1.0 ; filtres du bouton « Appliquer » : v3.1.1)
-**Version courante** : v3.1.2
+**Dernière mise à jour** : 2026-12-26 (clôture d'un contrôle en transaction, connexion partagée, filtres des journaux : v3.1.3 ; revue de cohérence, ajout à un contrôle et filtres d'équipements : v3.1.2 ; localisation en anglais, espagnol et italien, PR #123 à #132 : v3.0.0 ; audit du 2026-11-10 traité : v3.0.1 ; passkey et cache des scripts : v3.0.2 ; lot sur la fiche contrôle et filtres des listes conservés : v3.1.0 ; filtres du bouton « Appliquer » : v3.1.1)
+**Version courante** : v3.1.3
 **Branche** : `main` ; chaque changement passe par une branche et une PR (voir « Règles de travail »)
 
 > **Note canal bêta** : l'endpoint GitHub `/releases/latest` ignore les
@@ -32,6 +32,7 @@ Mailer, Mime), Twig, MySQL, PHPUnit 11.
 
 | Version | Ticket | Description | Commit |
 |---|---|---|---|
+| v3.1.3 | PR #144 | Clôture d'un contrôle tout ou rien (transaction) ; une seule connexion MySQL par requête (`ConnexionBase`), qui rend aussi réellement atomique la correction d'une acquisition ; filtres de `/journaux` conservés. Aucune migration. | `b4f0441` |
 | v3.1.2 | PR #142 | Revue de cohérence du 2026-12-25 : matériel prêté refusé par les trois entrées d'un contrôle et gardé « Prêté » à la clôture, filtre « Dernier contrôle » remis à l'endroit, QR code sauvegardé lisible, plus de ligne en double, date de contrôle invalide refusée sans erreur 500, anciennes remarques en clair visibles dans les journaux, recherche sans accents. Règles communes : `FiltreEquipements`, `AjoutControle`. Aucune migration. | `639b8bc` |
 | v3.1.1 | PR #140 | Filtres de la liste des équipements perdus au retour : le bouton « Appliquer » envoie `action=filter`, pris pour un export par `FiltresListe` ; seules les actions `export`, `excel`, `pdf` sont ignorées. | `98b9777` |
 | v3.1.0 | PR #139 | Fiche contrôle d'un lot : nombre d'éléments restants / initial. Filtres des listes conservés (`FiltresListe` : requête de chaque liste et de la fiche d'un contrôle mémorisée en session par `public/index.php`, reprise par `AbstractController::redirectTo` et la fonction Twig `url_liste`, effacée par la liste ouverte sans paramètre). Dissociation depuis la fiche contrôle écartée (décision du 2026-11-15). | `49e0865` |
@@ -380,9 +381,9 @@ chaque version du CHANGELOG, qui fait foi pour le détail. Colonne
 
 ### État des tests
 
-**Au 2026-12-25 (v3.1.2)** :
+**Au 2026-12-26 (v3.1.3)** :
 
-- **1 686 tests Unit** verts, 18 519 assertions (`vendor/bin/phpunit`,
+- **1 689 tests Unit** verts (`vendor/bin/phpunit`,
   suite par défaut). Ils tournent sans `.env.local.php` (fixture de config
   depuis v0.29.13) ; 6 d'entre eux ouvrent encore une connexion MySQL
   (`AcquisitionLigneManager…`, `ConfigFileTest`) et échouent sans base.
@@ -390,7 +391,7 @@ chaque version du CHANGELOG, qui fait foi pour le détail. Colonne
   --memory-limit=1G` ; sans la limite mémoire, PHPStan peut s'arrêter sur
   « severe errors »).
 - **Integration** (`--testsuite Integration`, MySQL + serveur auto-démarré) :
-  208 tests, **tous au vert** depuis la v2.9.1 (1 ignoré volontairement
+  212 tests, **tous au vert** depuis la v2.9.1 (1 ignoré volontairement
   quand la base de dev contient déjà la référence IMP- qu'il crée). Les
   3 anciens échecs venaient des tests eux-mêmes : code de catégorie
   « TCI » en dur (pris par une vraie catégorie) et `limit=1000`, ramené à
@@ -411,24 +412,20 @@ Historique (avant v1.0.0) : 496 Unit et 113 Integration au 2026-10-17.
 ### Suites de la revue de cohérence du 2026-12-25
 
 Fait en v3.1.2 : filtres et tri des équipements, règle d'ajout à un
-contrôle. Proposé, non décidé, par ordre d'intérêt :
+contrôle. Fait en v3.1.3 : connexion partagée, clôture en transaction,
+filtres de `/journaux`. Proposé, non décidé, par ordre d'intérêt :
 
-1. Connexion PDO partagée par requête (chaque manager ouvre la sienne :
-   5 à 9 par page), puis `ControleController::cloturer()` en transaction
-   (aujourd'hui, le contrôle est marqué clôturé avant la mise à jour des
-   équipements).
-2. `/journaux` à ajouter à `FiltresListe::LISTES` (oublié en v3.1.0) ;
-   message de `deniAccessUnlessGranted()` à traduire.
-3. `Pagination::paginer()` et `_pagination.twig` pour les listes encore
+1. `Pagination::paginer()` et `_pagination.twig` pour les listes encore
    paginées à la main : équipements, contrôles, fiche contrôle,
    acquisitions, journaux.
-4. Réponse PDF commune (3 copies de Dompdf, dont une avec
+2. Réponse PDF commune (3 copies de Dompdf, dont une avec
    `isRemoteEnabled` à true dans `JournalController`) et validation de
    date commune (`createFromFormat('!Y-m-d')` recopié).
-5. `findAll` / `findId` / `findIds` / `delete` dans `AbstractManager` ;
+3. Message de `deniAccessUnlessGranted()` à traduire.
+4. `findAll` / `findId` / `findIds` / `delete` dans `AbstractManager` ;
    amorçage commun des commandes `bin/`.
-6. Exports à sortir d'`EquipementController`.
-7. Code inutilisé à retirer : `EquipementControleManager`, `CsrfToken`,
+5. Exports à sortir d'`EquipementController`.
+6. Code inutilisé à retirer : `EquipementControleManager`, `CsrfToken`,
    `CreateAcquisitionLigneProcess`.
 
 ### Vague 14 — ✅ complète (refactors Engine + perf SQL + rattrapage Vague 11)
@@ -1040,10 +1037,10 @@ l'installation (données).
 
 Tests (depuis la racine du projet) :
 
-- `php vendor/bin/phpunit` — suite Unit (1 686 tests au 2026-12-25, cf.
+- `php vendor/bin/phpunit` — suite Unit (1 689 tests au 2026-12-26, cf.
   `defaultTestSuite="Unit"` dans `phpunit.xml`).
 - `php vendor/bin/phpunit --testsuite Integration` — suite Integration
-  (208 tests, tous au vert —
+  (212 tests, tous au vert —
   le serveur HTTP est auto-démarré par WebServer, cf. commit `d1e0bfa`).
 - `vendor/bin/phpstan analyse --no-progress --memory-limit=1G`.
 - `composer audit` — alertes de sécurité des dépendances ;
@@ -1108,6 +1105,18 @@ nouveaux (non suivis exclus). Utiliser `cp` + `git checkout HEAD --
 ---
 
 ## Points de vigilance
+
+### Ajoutés le 2026-12-26 (v3.1.3)
+
+- **Connexion partagée** (`ConnexionBase`) : tous les managers d'une
+  requête utilisent la même connexion ; `beginTransaction()` sur l'un
+  couvre les écritures de tous. **Pas d'imbrication** : ne pas ouvrir de
+  transaction dans une méthode appelée pendant une autre (exception PDO).
+  Le journal d'activité s'écrit après le `commit()`, sinon son entrée
+  disparaît avec un `rollBack()`.
+- Sauvegarde, restauration et migrations gardent leur propre connexion
+  (réglages de session, DDL). Après plus de 30 s d'inactivité, la
+  connexion partagée est vérifiée et rouverte si le serveur l'a coupée.
 
 ### Ajoutés le 2026-12-25 (v3.1.2)
 
